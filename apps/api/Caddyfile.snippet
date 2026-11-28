@@ -1,0 +1,14 @@
+# Ganti isi blok :80 di /etc/caddy/Caddyfile dengan ini.
+# handle SPA harus terpisah, kalau tidak try_files menelan /absensi-api.
+
+:80 {
+	handle_path /absensi-api* {
+		reverse_proxy 127.0.0.1:8090
+	}
+	handle {
+		root * /var/www/html/midcsi-agent
+		encode gzip zstd
+		try_files {path} /index.html
+		file_server
+	}
+}

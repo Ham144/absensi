@@ -49,7 +49,7 @@ def login(body: LoginBody, db: Session = Depends(get_db)):
     try:
         profile = authenticate_ad(body.username, body.password)
     except LdapAuthError as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
     emp = upsert_from_ldap(db, profile)
     return LoginOut(token=create_token(emp), employee=to_out(emp, db))
 

@@ -19,7 +19,7 @@ import {
   type EmployeeAdmin,
   type Office,
 } from "../../lib/api";
-import { API_URL } from "../../lib/config";
+import { getApiUrl } from "../../lib/config";
 import { getToken } from "../../lib/session";
 
 export default function AdminScreen() {
@@ -47,7 +47,7 @@ export default function AdminScreen() {
   async function downloadCsv() {
     try {
       const token = await getToken();
-      const res = await fetch(`${API_URL}/attendance/export?date=${date}`, {
+      const res = await fetch(`${await getApiUrl()}/attendance/export?date=${date}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });
       if (!res.ok) throw new Error("export gagal");

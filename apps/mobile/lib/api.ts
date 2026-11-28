@@ -1,5 +1,41 @@
-import { API_URL } from "./config";
+import { getApiUrl } from "./config";
 import { getToken } from "./session";
+
+const DEFAULT_TIMEOUT_MS = 8000;
+const UPLOAD_TIMEOUT_MS = 20000;
+
+function abortError(err: unknown, base: string): Error {
+  const name = err instanceof Error ? err.name : "";
+  const msg = err instanceof Error ? err.message : String(err);
+  if (name === "AbortError" || msg.toLowerCase().includes("aborted")) {
+    return new Error(`API tidak merespons (${base}). HP tidak menjangkau host ini.`);
+  }
+  return new Error(`Tidak terhubung ke API (${base}).`);
+}
+
+async function timedFetch(path: string, init: RequestInit = {}, timeoutMs = DEFAULT_TIMEOUT_MS) {
+  const base = await getApiUrl();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(`${base}${path}`, { ...init, signal: controller.signal });
+  } catch (err) {
+    throw abortError(err, base);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function readError(res: Response): Promise<string> {
+  try {
+    const body = await res.json();
+    const detail = body.detail ?? body.message ?? body;
+    return typeof detail === "string" ? detail : JSON.stringify(detail);
+  } catch {
+    const text = await res.text();
+    return text || res.statusText;
+  }
+}
 
 async function headers(extra?: HeadersInit): Promise<HeadersInit> {
   const token = await getToken();
@@ -9,31 +45,43 @@ async function headers(extra?: HeadersInit): Promise<HeadersInit> {
   };
 }
 
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
-    ...init,
-    headers: await headers(init.headers),
-  });
+export async function pingHealth(): Promise<string> {
+  const base = await getApiUrl();
+  const res = await timedFetch("/health");
+  if (!res.ok) throw new Error(`health ${res.status}`);
+  return base;
+}
+
+export async function api<T>(
+  path: string,
+  init: RequestInit = {},
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+): Promise<T> {
+  const res = await timedFetch(
+    path,
+    {
+      ...init,
+      headers: await headers(init.headers),
+    },
+    timeoutMs,
+  );
   if (!res.ok) {
-    let detail = res.statusText;
-    try {
-      const body = await res.json();
-      detail = body.detail || JSON.stringify(body);
-    } catch {
-      detail = await res.text();
-    }
-    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    throw new Error(await readError(res));
   }
   const text = await res.text();
   return text ? (JSON.parse(text) as T) : (undefined as T);
 }
 
 export function login(username: string, password: string) {
-  return api<{ token: string; employee: import("./session").Me }>("/auth/login", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username, password }),
-  });
+  return api<{ token: string; employee: import("./session").Me }>(
+    "/auth/login",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+    },
+    25000,
+  );
 }
 
 export function fetchMe() {
@@ -64,8 +112,8 @@ export function fetchRoster(workDate: string) {
   return api<Attendance[]>(`/attendance?work_date=${workDate}`);
 }
 
-export function exportUrl(workDate: string) {
-  return `${API_URL}/attendance/export?date=${workDate}`;
+export async function exportUrl(workDate: string) {
+  return `${await getApiUrl()}/attendance/export?date=${workDate}`;
 }
 
 export function fetchOffices() {
@@ -142,20 +190,17 @@ export type EmployeeAdmin = {
 
 export async function punchForm(path: string, form: FormData) {
   const token = await getToken();
-  const res = await fetch(`${API_URL}${path}`, {
-    method: "POST",
-    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    body: form,
-  });
+  const res = await timedFetch(
+    path,
+    {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      body: form,
+    },
+    UPLOAD_TIMEOUT_MS,
+  );
   if (!res.ok) {
-    let detail = res.statusText;
-    try {
-      const body = await res.json();
-      detail = body.detail || JSON.stringify(body);
-    } catch {
-      detail = await res.text();
-    }
-    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    throw new Error(await readError(res));
   }
   return res.json();
 }

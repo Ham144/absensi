@@ -52,6 +52,10 @@ def _username_from_dn(dn: str) -> str | None:
 
 def authenticate_ad(username: str, password: str) -> LdapProfile:
     username = username.strip()
+    slash = username.rfind("\\")
+    if slash >= 0:
+        username = username[slash + 1 :]
+    username = username.lower()
     if not USERNAME_RE.match(username):
         raise LdapAuthError("username tidak valid")
     if not password:
