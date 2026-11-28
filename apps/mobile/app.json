@@ -1,0 +1,65 @@
+{
+  "expo": {
+    "name": "Absensi CSI",
+    "slug": "absensi-csi",
+    "scheme": "absensiccsi",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "enabled": true,
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-updates",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Absensi memakai GPS untuk geofence kantor."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Absensi memakai kamera depan untuk selfie clock in/out.",
+          "recordAudioAndroid": false
+        }
+      ]
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "id.csi.absensi",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "id.csi.absensi",
+      "adaptiveIcon": {
+        "backgroundColor": "#0F3D68",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "CAMERA"
+      ],
+      "predictiveBackGestureEnabled": false
+    },
+    "extra": {
+      "eas": {
+        "projectId": "replace-after-eas-init"
+      },
+      "apiUrl": "http://192.168.169.12:8090"
+    }
+  }
+}

@@ -1,0 +1,11 @@
+.venv
+__pycache__
+.pytest_cache
+.env
+data/
+node_modules
+.expo
+dist
+*.apk
+apps/mobile/.env
+apps/api/.env
