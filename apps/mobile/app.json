@@ -12,6 +12,7 @@
     },
     "updates": {
       "enabled": true,
+      "url": "https://u.expo.dev/78dfe894-a574-4eff-9d77-38830e7e8fed",
       "checkAutomatically": "ON_LOAD",
       "fallbackToCacheTimeout": 0
     },
@@ -52,15 +53,19 @@
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
-        "CAMERA"
+        "CAMERA",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.CAMERA"
       ],
       "predictiveBackGestureEnabled": false
     },
     "extra": {
+      "apiUrl": "http://192.168.169.12/absensi-api",
       "eas": {
-        "projectId": "replace-after-eas-init"
-      },
-      "apiUrl": "http://192.168.169.12/absensi-api"
-    }
+        "projectId": "78dfe894-a574-4eff-9d77-38830e7e8fed"
+      }
+    },
+    "owner": "mastermind144"
   }
 }

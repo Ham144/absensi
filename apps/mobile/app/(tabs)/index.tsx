@@ -2,10 +2,11 @@ import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Location from "expo-location";
 import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
-import { fetchMine } from "../../lib/api";
+import { Alert, AppState, Pressable, StyleSheet, Text, View } from "react-native";
+import { fetchMine, fetchOfficeStatus } from "../../lib/api";
 import { enqueue, queuedCount, syncQueue } from "../../lib/queue";
 import { clearSession, getMe, type Me } from "../../lib/session";
+import { jakartaDate } from "../../lib/time";
 
 export default function ClockScreen() {
   const router = useRouter();
@@ -16,6 +17,7 @@ export default function ClockScreen() {
   const [queued, setQueued] = useState(0);
   const [busy, setBusy] = useState(false);
   const [next, setNext] = useState<"in" | "out" | "done">("in");
+  const [gpsReady, setGpsReady] = useState(true);
 
   async function refresh() {
     const profile = await getMe();
@@ -23,9 +25,24 @@ export default function ClockScreen() {
     setQueued(await queuedCount());
     try {
       await syncQueue();
+      try {
+        const sites = await fetchOfficeStatus();
+        if (!sites.offices_with_gps) {
+          setGpsReady(false);
+          setNext("in");
+          setStatus(
+            `IT belum isi GPS kantor (${sites.offices_with_gps}/${sites.offices}). Absen belum bisa.`,
+          );
+          setQueued(await queuedCount());
+          return;
+        }
+        setGpsReady(true);
+      } catch {
+        /* if status endpoint fails, still try today's attendance */
+      }
       const rows = await fetchMine();
-      const today = rows[0];
-      if (!today || today.work_date !== new Date().toISOString().slice(0, 10)) {
+      const today = rows.find((r) => r.work_date === jakartaDate()) ?? rows[0];
+      if (!today || today.work_date !== jakartaDate()) {
         setNext("in");
         setStatus("belum clock in");
       } else if (!today.clock_out_at) {
@@ -43,10 +60,16 @@ export default function ClockScreen() {
 
   useEffect(() => {
     refresh();
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        refresh();
+      }
+    });
+    return () => sub.remove();
   }, []);
 
   async function punch() {
-    if (next === "done" || busy) return;
+    if (next === "done" || busy || !gpsReady) return;
     setBusy(true);
     try {
       if (!perm?.granted) {
@@ -61,7 +84,10 @@ export default function ClockScreen() {
       const shot = await cam.current?.takePictureAsync({ quality: 0.6 });
       if (!shot?.uri) throw new Error("selfie gagal");
       const mocked = Boolean((loc as { mocked?: boolean }).mocked);
-      if (next === "in" && loc.coords.accuracy && loc.coords.accuracy > 50) {
+      if (mocked) {
+        throw new Error("Lokasi palsu (mock GPS) ditolak");
+      }
+      if (loc.coords.accuracy && loc.coords.accuracy > 50) {
         Alert.alert("GPS kasar", "Tunggu sinyal lebih akurat lalu coba lagi.");
         return;
       }
@@ -78,6 +104,19 @@ export default function ClockScreen() {
       const sync = await syncQueue();
       if (sync.fail) {
         Alert.alert("Tersimpan di perangkat", "Menunggu jaringan. Akan dikirim otomatis.");
+      } else {
+        const rows = await fetchMine();
+        const today = rows.find((r) => r.work_date === jakartaDate());
+        const st = next === "in" ? today?.clock_in_status : today?.clock_out_status;
+        const site = next === "in" ? today?.clock_in_office : today?.clock_out_office;
+        if (st === "pending") {
+          Alert.alert(
+            "Menunggu atasan",
+            `Absen di ${site || "kantor"} di luar radius dalam. Atasan harus approve.`,
+          );
+        } else if (st === "auto" && site) {
+          Alert.alert("Terekam", `Absen di ${site}`);
+        }
       }
       await refresh();
     } catch (err) {
@@ -97,9 +136,9 @@ export default function ClockScreen() {
       {queued ? <Text style={styles.q}>antrian offline: {queued}</Text> : null}
       <CameraView ref={cam} facing="front" style={styles.cam} />
       <Pressable
-        style={[styles.btn, next === "done" && styles.btnOff]}
+        style={[styles.btn, (next === "done" || !gpsReady) && styles.btnOff]}
         onPress={punch}
-        disabled={busy || next === "done"}
+        disabled={busy || next === "done" || !gpsReady}
       >
         <Text style={styles.btnText}>
           {busy ? "memproses…" : next === "in" ? "Clock in" : next === "out" ? "Clock out" : "Selesai"}

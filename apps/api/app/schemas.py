@@ -70,6 +70,8 @@ class AttendanceOut(BaseModel):
     clock_out_distance: float | None
     clock_in_photo: str | None
     clock_out_photo: str | None
+    clock_in_office: str | None = None
+    clock_out_office: str | None = None
     clock_in_lat: float | None = None
     clock_in_lng: float | None = None
     clock_out_lat: float | None = None

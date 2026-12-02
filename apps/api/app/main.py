@@ -38,3 +38,36 @@ app.include_router(files.router)
 def health():
     Path(settings.upload_dir).mkdir(parents=True, exist_ok=True)
     return {"ok": True}
+
+
+@app.get("/health/db")
+def health_db():
+    from sqlalchemy import text
+
+    from app.db import engine
+
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+            offices = conn.execute(text("SELECT count(*) FROM absensi_offices")).scalar() or 0
+            with_gps = conn.execute(
+                text(
+                    "SELECT count(*) FROM absensi_offices "
+                    "WHERE latitude IS NOT NULL AND longitude IS NOT NULL"
+                )
+            ).scalar() or 0
+            employees = conn.execute(text("SELECT count(*) FROM absensi_employees")).scalar() or 0
+        return {
+            "ok": True,
+            "postgres": "up",
+            "offices": int(offices),
+            "offices_with_gps": int(with_gps),
+            "employees": int(employees),
+        }
+    except OperationalError as exc:
+        detail = str(exc.orig) if getattr(exc, "orig", None) else str(exc)
+        status = "missing_database" if "does not exist" in detail else "down"
+        return JSONResponse(
+            status_code=503,
+            content={"ok": False, "postgres": status, "detail": detail.split("\n")[0][:200]},
+        )

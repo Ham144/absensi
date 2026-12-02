@@ -5,7 +5,7 @@ from fastapi import HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.geo import haversine_meters, punch_status
+from app.geo import resolve_office
 from app.models import AttendanceDay, Employee, Office
 from app.storage import save_selfie
 
@@ -32,6 +32,8 @@ def serialize_day(day: AttendanceDay, emp: Employee | None = None) -> dict:
         "clock_out_distance": day.clock_out_distance,
         "clock_in_photo": day.clock_in_photo,
         "clock_out_photo": day.clock_out_photo,
+        "clock_in_office": day.clock_in_office,
+        "clock_out_office": day.clock_out_office,
         "clock_in_lat": day.clock_in_lat,
         "clock_in_lng": day.clock_in_lng,
         "clock_out_lat": day.clock_out_lat,
@@ -43,16 +45,23 @@ def serialize_day(day: AttendanceDay, emp: Employee | None = None) -> dict:
     }
 
 
-def _office_for(db: Session, emp: Employee) -> Office:
-    if not emp.office:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "kantor AD kosong, hubungi IT")
-    office = db.query(Office).filter(Office.name.ilike(emp.office)).one_or_none()
-    if office is None:
+def _office_for(db: Session, emp: Employee, lat: float, lng: float) -> tuple[Office, float, str]:
+    offices = db.query(Office).all()
+    if not offices:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            f"kantor {emp.office} belum dikonfigurasi",
+            "belum ada kantor dikonfigurasi, hubungi IT/HR",
         )
-    return office
+    if all(o.latitude is None or o.longitude is None for o in offices):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "IT/HR belum mengisi koordinat GPS kantor",
+        )
+    picked = resolve_office(offices, lat, lng, emp.office)
+    if picked is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "di luar radius luar semua kantor")
+    distance, zone, office = picked
+    return office, distance, zone
 
 
 def clock(
@@ -76,11 +85,7 @@ def clock(
             f"akurasi GPS {accuracy:.0f}m terlalu kasar (maks {settings.gps_accuracy_max_meters:.0f}m)",
         )
 
-    office = _office_for(db, emp)
-    distance = haversine_meters(lat, lng, office.latitude, office.longitude)
-    zone = punch_status(distance, office.inner_radius_meters, office.outer_radius_meters)
-    if zone == "outside":
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "di luar radius luar kantor")
+    office, distance, zone = _office_for(db, emp, lat, lng)
 
     now = work_date_now()
     day = (
@@ -111,6 +116,7 @@ def clock(
         day.clock_in_accuracy = accuracy
         day.clock_in_distance = distance
         day.clock_in_photo = filename
+        day.clock_in_office = office.name
         day.clock_in_status = zone
         day.clock_in_client_punch_id = client_punch_id
     else:
@@ -121,6 +127,7 @@ def clock(
         day.clock_out_accuracy = accuracy
         day.clock_out_distance = distance
         day.clock_out_photo = filename
+        day.clock_out_office = office.name
         day.clock_out_status = zone
         day.clock_out_client_punch_id = client_punch_id
 

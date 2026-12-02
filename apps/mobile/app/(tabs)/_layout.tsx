@@ -1,5 +1,6 @@
 import { Tabs } from "expo-router";
 import { useEffect, useState } from "react";
+import { AppState } from "react-native";
 import { fetchPendingCount } from "../../lib/api";
 import { getMe } from "../../lib/session";
 
@@ -8,10 +9,17 @@ export default function TabsLayout() {
   const [me, setMe] = useState<Awaited<ReturnType<typeof getMe>>>(null);
 
   useEffect(() => {
-    getMe().then(setMe);
-    fetchPendingCount()
-      .then((r) => setBadge(r.count ? String(r.count) : undefined))
-      .catch(() => undefined);
+    function load() {
+      getMe().then(setMe);
+      fetchPendingCount()
+        .then((r) => setBadge(r.count ? String(r.count) : undefined))
+        .catch(() => undefined);
+    }
+    load();
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") load();
+    });
+    return () => sub.remove();
   }, []);
 
   return (

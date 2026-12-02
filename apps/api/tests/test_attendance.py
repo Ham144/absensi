@@ -1,4 +1,4 @@
-from app.models import Employee
+from app.models import Employee, Office
 from tests.conftest import auth_header, jpeg_bytes
 
 
@@ -85,6 +85,74 @@ def test_manager_reviews_report_not_stranger(client, db):
         headers=auth_header(db, "andi"),
     )
     assert forbidden.status_code == 403
+
+
+def test_clock_at_other_branch(client, db):
+    db.add(
+        Office(
+            name="SBY",
+            latitude=-7.25,
+            longitude=112.75,
+            inner_radius_meters=80,
+            outer_radius_meters=250,
+        )
+    )
+    db.commit()
+    res = _clock(client, db, "budi", -7.25, 112.75, "sby")
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["clock_in_status"] == "auto"
+    assert body["clock_in_office"] == "SBY"
+
+
+def test_clock_blocked_until_office_has_gps(client, db):
+    db.query(Office).delete()
+    db.add(Office(name="WL Pluit", inner_radius_meters=80, outer_radius_meters=250))
+    db.commit()
+    res = _clock(client, db, "budi", -6.2, 106.8, "nogps")
+    assert res.status_code == 400
+    assert "koordinat" in res.json()["detail"]
+
+
+def test_import_stock_office_names(client, db, monkeypatch):
+    monkeypatch.setattr(
+        "app.routers.offices.list_stock_office_names",
+        lambda: ["WL Pluit", "WL Bekasi"],
+    )
+    res = client.post("/offices/from-stock-opname", headers=auth_header(db, "ituser"))
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert set(body["names"]) >= {"WL Pluit", "WL Bekasi"}
+    assert "WL Pluit" in body["missing_gps"]
+
+
+def test_import_offices_csv(client, db):
+    res = client.post(
+        "/offices/import",
+        json={"csv": "name,lat,lng\nBDG,-6.91,107.6\n"},
+        headers=auth_header(db, "ituser"),
+    )
+    assert res.status_code == 200, res.text
+    assert "BDG" in res.json()["names"]
+    listed = client.get("/offices", headers=auth_header(db, "ituser"))
+    names = {row["name"] for row in listed.json()}
+    assert {"HO", "BDG"} <= names
+
+
+def test_clock_out_after_in(client, db):
+    assert _clock(client, db, "budi", -6.2, 106.8, "in1").status_code == 200
+    out = _clock(client, db, "budi", -6.2, 106.8, "out1", path="/attendance/clock-out")
+    assert out.status_code == 200, out.text
+    assert out.json()["clock_out_status"] == "auto"
+    assert out.json()["clock_in_office"] == "HO"
+    assert out.json()["clock_out_office"] == "HO"
+
+
+def test_office_status_visible_to_staff(client, db):
+    res = client.get("/offices/status", headers=auth_header(db, "budi"))
+    assert res.status_code == 200
+    assert res.json()["offices"] >= 1
+    assert res.json()["offices_with_gps"] >= 1
 
 
 def test_it_sees_roster(client, db):

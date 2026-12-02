@@ -120,11 +120,29 @@ export function fetchOffices() {
   return api<Office[]>("/offices");
 }
 
+export function fetchOfficeStatus() {
+  return api<{ offices: number; offices_with_gps: number }>("/offices/status");
+}
+
 export function patchOffice(id: number, body: Partial<Office>) {
   return api<Office>(`/offices/${id}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+  });
+}
+
+export function importOfficesFromStock() {
+  return api<{ count: number; names: string[]; missing_gps: string[] }>("/offices/from-stock-opname", {
+    method: "POST",
+  });
+}
+
+export function importOfficesCsv(csv: string) {
+  return api<{ count: number; names: string[] }>("/offices/import", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ csv }),
   });
 }
 
@@ -167,13 +185,15 @@ export type Attendance = {
   clock_out_distance: number | null;
   clock_in_photo: string | null;
   clock_out_photo: string | null;
+  clock_in_office?: string | null;
+  clock_out_office?: string | null;
 };
 
 export type Office = {
   id: number;
   name: string;
-  latitude: number;
-  longitude: number;
+  latitude: number | null;
+  longitude: number | null;
   inner_radius_meters: number;
   outer_radius_meters: number;
 };
@@ -187,6 +207,15 @@ export type EmployeeAdmin = {
   manager_username: string | null;
   role: string;
 };
+
+export async function fileSource(filename: string) {
+  const token = await getToken();
+  const base = await getApiUrl();
+  return {
+    uri: `${base}/files/${encodeURIComponent(filename)}`,
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+  };
+}
 
 export async function punchForm(path: string, form: FormData) {
   const token = await getToken();

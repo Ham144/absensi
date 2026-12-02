@@ -43,8 +43,8 @@ class Office(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(128), unique=True, index=True)
-    latitude: Mapped[float] = mapped_column(Float)
-    longitude: Mapped[float] = mapped_column(Float)
+    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     inner_radius_meters: Mapped[float] = mapped_column(Float, default=80)
     outer_radius_meters: Mapped[float] = mapped_column(Float, default=250)
 
@@ -67,6 +67,7 @@ class AttendanceDay(Base):
     clock_in_accuracy: Mapped[float | None] = mapped_column(Float, nullable=True)
     clock_in_distance: Mapped[float | None] = mapped_column(Float, nullable=True)
     clock_in_photo: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    clock_in_office: Mapped[str | None] = mapped_column(String(128), nullable=True)
     clock_in_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
     clock_in_client_punch_id: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
     clock_in_reviewed_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
@@ -77,6 +78,7 @@ class AttendanceDay(Base):
     clock_out_accuracy: Mapped[float | None] = mapped_column(Float, nullable=True)
     clock_out_distance: Mapped[float | None] = mapped_column(Float, nullable=True)
     clock_out_photo: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    clock_out_office: Mapped[str | None] = mapped_column(String(128), nullable=True)
     clock_out_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
     clock_out_client_punch_id: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
     clock_out_reviewed_by: Mapped[str | None] = mapped_column(String(128), nullable=True)

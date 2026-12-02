@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import * as Location from "expo-location";
 import {
   Alert,
   Pressable,
@@ -10,6 +11,8 @@ import {
 } from "react-native";
 import {
   createOffice,
+  importOfficesCsv,
+  importOfficesFromStock,
   fetchEmployees,
   fetchOffices,
   fetchRoster,
@@ -21,14 +24,16 @@ import {
 } from "../../lib/api";
 import { getApiUrl } from "../../lib/config";
 import { getToken } from "../../lib/session";
+import { jakartaDate } from "../../lib/time";
 
 export default function AdminScreen() {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = jakartaDate();
   const [date, setDate] = useState(today);
   const [roster, setRoster] = useState<Attendance[]>([]);
   const [offices, setOffices] = useState<Office[]>([]);
   const [people, setPeople] = useState<EmployeeAdmin[]>([]);
   const [csvHint, setCsvHint] = useState("");
+  const [officeCsv, setOfficeCsv] = useState("name,lat,lng,inner,outer\n");
 
   async function load() {
     try {
@@ -77,10 +82,51 @@ export default function AdminScreen() {
       ))}
 
       <Text style={styles.h}>Kantor / radius</Text>
+      <Text style={styles.hint}>
+        Nama diambil dari warehouse CSI. Isi lat/lng tiap lokasi. Pegawai absen di kantor terdekat
+        yang sudah ada GPS.
+      </Text>
+      <Pressable
+        style={styles.btnAlt}
+        onPress={() =>
+          importOfficesFromStock()
+            .then((r) => {
+              Alert.alert(
+                "Warehouse",
+                `${r.count} nama. Belum GPS: ${r.missing_gps.length ? r.missing_gps.join(", ") : "tidak ada"}`,
+              );
+              load();
+            })
+            .catch((err) => Alert.alert("Gagal", err instanceof Error ? err.message : "impor gagal"))
+        }
+      >
+        <Text style={styles.btnText}>Ambil nama dari stock opname</Text>
+      </Pressable>
       {offices.map((o) => (
         <OfficeRow key={o.id} office={o} onSaved={load} />
       ))}
       <NewOffice onSaved={load} />
+      <Text style={styles.h}>Impor banyak kantor (CSV)</Text>
+      <TextInput
+        value={officeCsv}
+        onChangeText={setOfficeCsv}
+        style={[styles.input, { minHeight: 90, textAlignVertical: "top" }]}
+        multiline
+        autoCapitalize="none"
+      />
+      <Pressable
+        style={styles.btn}
+        onPress={() =>
+          importOfficesCsv(officeCsv)
+            .then((r) => {
+              Alert.alert("Kantor", `${r.count} lokasi: ${r.names.join(", ")}`);
+              load();
+            })
+            .catch((err) => Alert.alert("Gagal", err instanceof Error ? err.message : "impor gagal"))
+        }
+      >
+        <Text style={styles.btnText}>Impor CSV kantor</Text>
+      </Pressable>
 
       <Text style={styles.h}>Atasan pegawai</Text>
       {people.map((p) => (
@@ -93,21 +139,55 @@ export default function AdminScreen() {
 function OfficeRow({ office, onSaved }: { office: Office; onSaved: () => void }) {
   const [inner, setInner] = useState(String(office.inner_radius_meters));
   const [outer, setOuter] = useState(String(office.outer_radius_meters));
+  const [lat, setLat] = useState(office.latitude == null ? "" : String(office.latitude));
+  const [lng, setLng] = useState(office.longitude == null ? "" : String(office.longitude));
+  const missingGps = office.latitude == null || office.longitude == null;
   return (
     <View style={styles.card}>
       <Text style={styles.name}>{office.name}</Text>
-      <TextInput value={inner} onChangeText={setInner} style={styles.input} keyboardType="numeric" />
-      <TextInput value={outer} onChangeText={setOuter} style={styles.input} keyboardType="numeric" />
+      {missingGps ? <Text style={styles.hint}>GPS belum diisi — absen di sini belum bisa</Text> : null}
+      <TextInput placeholder="lat" value={lat} onChangeText={setLat} style={styles.input} keyboardType="numeric" />
+      <TextInput placeholder="lng" value={lng} onChangeText={setLng} style={styles.input} keyboardType="numeric" />
+      <TextInput placeholder="radius dalam (m)" value={inner} onChangeText={setInner} style={styles.input} keyboardType="numeric" />
+      <TextInput placeholder="radius luar (m)" value={outer} onChangeText={setOuter} style={styles.input} keyboardType="numeric" />
+      <Pressable
+        style={styles.btnAlt}
+        onPress={async () => {
+          const perm = await Location.requestForegroundPermissionsAsync();
+          if (perm.status !== "granted") {
+            Alert.alert("Izin", "izin lokasi ditolak");
+            return;
+          }
+          const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+          if (loc.coords.accuracy && loc.coords.accuracy > 50) {
+            Alert.alert("GPS kasar", `Akurasi ${Math.round(loc.coords.accuracy)}m. Tunggu sinyal lebih baik.`);
+            return;
+          }
+          setLat(String(loc.coords.latitude));
+          setLng(String(loc.coords.longitude));
+          await patchOffice(office.id, {
+            latitude: loc.coords.latitude,
+            longitude: loc.coords.longitude,
+            inner_radius_meters: Number(inner),
+            outer_radius_meters: Number(outer),
+          });
+          onSaved();
+        }}
+      >
+        <Text style={styles.btnText}>Ambil GPS HP di lokasi ini</Text>
+      </Pressable>
       <Pressable
         style={styles.btn}
         onPress={() =>
           patchOffice(office.id, {
+            latitude: lat === "" ? undefined : Number(lat),
+            longitude: lng === "" ? undefined : Number(lng),
             inner_radius_meters: Number(inner),
             outer_radius_meters: Number(outer),
           }).then(onSaved)
         }
       >
-        <Text style={styles.btnText}>Simpan radius</Text>
+        <Text style={styles.btnText}>Simpan koordinat</Text>
       </Pressable>
     </View>
   );
